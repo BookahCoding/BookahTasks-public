@@ -13,12 +13,9 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import dev.bookah.tasks.data.PlannedReminder
 import dev.bookah.tasks.data.ReminderKind
-import dev.bookah.tasks.data.TaskEdit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.withLock
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -99,7 +96,7 @@ object ReminderNotifier {
         val zone = ZoneId.systemDefault()
         val time = DateTimeFormatter.ofPattern("HH:mm").format(Instant.ofEpochMilli(r.atMs).atZone(zone))
         val base = Instant.ofEpochMilli(r.atMs).atZone(zone)
-        val whenText = Words(context.resources).whenText(dev.bookah.tasks.data.TaskWhen(base.toLocalDate(), if (r.dateOnly) null else base.toLocalTime().withSecond(0).withNano(0)), java.time.LocalDate.now(zone))
+        val whenText = Words(dev.bookah.tasks.platform.ResTexts(context.resources)).whenText(dev.bookah.tasks.data.TaskWhen(base.toLocalDate(), if (r.dateOnly) null else base.toLocalTime().withSecond(0).withNano(0)), java.time.LocalDate.now(zone))
         val text = when (r.kind) {
             ReminderKind.Start -> if (r.dateOnly) context.getString(R.string.notif_start_today) else context.getString(R.string.notif_start_now)
             ReminderKind.DueSoon -> context.getString(R.string.notif_due_soon, time)
@@ -156,45 +153,17 @@ class ReminderReceiver : BroadcastReceiver() {
                 NotificationManagerCompat.from(context).cancel(intent.getIntExtra("notificationId", r.key.hashCode()))
                 ReminderScheduler(context).snooze(r)
             }
-            ACTION_DONE -> act(context, graph, r, intent) { obj, zone, now ->
-                // like ticking in the app: a repeating task moves on; finishing a parent also finishes its open subtasks
-                val out = dev.bookah.tasks.data.TaskCompletion.tick(graph.store, graph.outbox, r.href, null, zone, now)
-                // the next date could not be worked out, or the task is in conflict: nothing is written and the notification stays (the owner sees the task again)
-                if (out is dev.bookah.tasks.data.TaskCompletion.Outcome.Skipped) throw IllegalStateException(out.reason)
-            }
-            ACTION_TOMORROW -> act(context, graph, r, intent) { obj, zone, now ->
-                // the same rule as "Tomorrow" in the swipe sheet (which date moves, times kept, Someday left)
-                val evening = graph.prefs.flow.first().eveningHour
-                val out = dev.bookah.tasks.data.Reschedule.applyTo(obj.ics, dev.bookah.tasks.data.RescheduleTarget.Tomorrow, java.time.LocalDate.now(zone), evening, zone)
-                if (out != null) graph.outbox.edit(r.href, dev.bookah.tasks.data.IcsPatcher.touch(out, now))
-            }
+            ACTION_DONE -> act(context, graph, r, intent, tomorrow = false)
+            ACTION_TOMORROW -> act(context, graph, r, intent, tomorrow = true)
         }
     }
 
-    /**
-     * Runs one notification button's change with the app closed or open: under the same write lock as the screens, only when the task still
-     * plans exactly this reminder (a stale notification, a vanished task or a task changed meanwhile only makes the notification go away),
-     * and the notification is dismissed only after the change is saved. A refused change (a task in conflict) leaves it in place.
-     */
-    private fun act(
-        context: Context, graph: AppGraph, r: PlannedReminder, intent: Intent,
-        change: suspend (obj: dev.bookah.tasks.data.StoredObject, zone: ZoneId, now: Instant) -> Unit,
-    ) {
-        val notificationId = intent.getIntExtra("notificationId", r.key.hashCode())
+    /** A button's change with the app closed or open ([finishFromReminder]). A refused change leaves the notification, so the task is not silently left undone. */
+    private fun act(context: Context, graph: AppGraph, r: PlannedReminder, intent: Intent, tomorrow: Boolean) {
         val pending = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
             try {
-                graph.writeLock.withLock {
-                    val obj = graph.store.objectByHref(r.href)
-                    if (obj != null && stillPlanned(graph, r)) change(obj, ZoneId.systemDefault(), Instant.now())
-                }
-                NotificationManagerCompat.from(context).cancel(notificationId)          // reached only when the change was saved (or there was nothing to do)
-                PushWorker.enqueue(context, 0)
-                graph.changed.tryEmit(Unit)
-                dev.bookah.tasks.widget.WidgetRefresh.request(context)          // a button on a notification changes today's list
-                graph.rescheduleReminders()
-            } catch (e: Exception) {
-                // a task in conflict or odd data: the notification stays, so the task is not silently left undone
+                if (graph.finishFromReminder(r, tomorrow)) NotificationManagerCompat.from(context).cancel(intent.getIntExtra("notificationId", r.key.hashCode()))
             } finally {
                 pending.finish()
             }
@@ -210,12 +179,4 @@ class BootReceiver : BroadcastReceiver() {
             try { (context.applicationContext as BookahApp).graph.rescheduleReminders(); dev.bookah.tasks.widget.WidgetRefresh.request(context) } finally { pending.finish() }
         }
     }
-}
-
-/** True when the task, as it is on the phone now, would still plan exactly this reminder (same kind and moment). Stale alarms and stale Done taps fail this. */
-private fun stillPlanned(graph: AppGraph, r: PlannedReminder): Boolean {
-    val zone = ZoneId.systemDefault()
-    val obj = graph.store.objectByHref(r.href) ?: return false
-    val task = dev.bookah.tasks.data.TaskParser.parse(obj, zone).firstOrNull { !it.isOccurrenceCopy && it.uid == r.uid } ?: return false
-    return dev.bookah.tasks.data.ReminderPlanner.plan(listOf(task), r.triggerAtMs - 1, zone).any { it.key == r.key }
 }

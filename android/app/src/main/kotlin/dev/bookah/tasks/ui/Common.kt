@@ -1,5 +1,7 @@
 package dev.bookah.tasks.ui
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.toggleable
@@ -39,7 +41,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.res.stringResource
+import dev.bookah.tasks.platform.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -85,7 +87,7 @@ fun FlagMark(color: Color, modifier: Modifier = Modifier) {
 fun TopBar(title: String, onMenu: () -> Unit, syncing: Boolean, offline: Boolean, action: (@Composable () -> Unit)? = null) {
     // at least 56 dp, taller when the system text is very large (the title may take two lines instead of being cut)
     Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onMenu) { Icon(Icons.Filled.Menu, stringResource(R.string.nav_open_menu)) }
+        if (LocalSidebar.current) Spacer(Modifier.width(12.dp)) else IconButton(onMenu) { Icon(Icons.Filled.Menu, stringResource(R.string.nav_open_menu)) }
         Text(
             title, Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleLarge, maxLines = 2,
             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
@@ -125,7 +127,7 @@ val LocalArtwork = androidx.compose.runtime.staticCompositionLocalOf<Int?> { nul
 fun ArtBanner(height: androidx.compose.ui.unit.Dp, modifier: Modifier = Modifier) {
     val art = LocalArtwork.current ?: return
     androidx.compose.foundation.Image(
-        androidx.compose.ui.res.painterResource(art), contentDescription = null,
+        dev.bookah.tasks.platform.artPainter(art), contentDescription = null,
         modifier = modifier.fillMaxWidth().height(height).clip(androidx.compose.foundation.shape.RoundedCornerShape(16.dp)),
         contentScale = androidx.compose.ui.layout.ContentScale.Crop,
     )
@@ -241,3 +243,42 @@ fun SwitchRow(checked: Boolean, onChange: (Boolean) -> Unit, modifier: Modifier 
 private fun Modifier.androidx_toggleable(checked: Boolean, name: String, label: String, onToggle: () -> Unit): Modifier =
     this.toggleable(value = checked, role = androidx.compose.ui.semantics.Role.Checkbox, onValueChange = { onToggle() })
         .semantics { contentDescription = name; stateDescription = label }
+
+/**
+ * Today's date that follows the clock: read again whenever the app comes back to the front and at the next midnight, so a screen left open
+ * overnight (or reopened the next morning) marks the right day and judges "late" against it.
+ */
+@Composable
+fun rememberToday(zone: java.time.ZoneId): LocalDate {
+    var today by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(LocalDate.now(zone)) }
+    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) { today = LocalDate.now(zone) }
+    androidx.compose.runtime.LaunchedEffect(today) {
+        val nextMidnight = today.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+        kotlinx.coroutines.delay((nextMidnight - System.currentTimeMillis()).coerceAtLeast(1_000L))
+        today = LocalDate.now(zone)
+    }
+    return today
+}
+
+/** The Windows program shows its sidebar all the time: then there is no menu button. */
+val LocalSidebar = androidx.compose.runtime.staticCompositionLocalOf { false }
+
+/**
+ * A few choices or a short form over the page: a sheet from the bottom on the phone, a dialog in the Windows program (a mouse cannot pull a
+ * sheet, and in a wide window it would lie far from everything).
+ */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+fun SheetFrame(onDismiss: () -> Unit, content: @Composable () -> Unit) {
+    if (!dev.bookah.tasks.LocalHost.current.isDesktop) {
+        val sheet = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        androidx.compose.material3.ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet) { content() }
+        return
+    }
+    dev.bookah.tasks.platform.BackHandler(true, onDismiss)
+    androidx.compose.ui.window.Dialog(onDismiss, androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
+        androidx.compose.material3.Surface(Modifier.width(520.dp), shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainer, shadowElevation = 12.dp) {
+            Column(Modifier.verticalScroll(rememberScrollState()).padding(top = 20.dp)) { content() }
+        }
+    }
+}

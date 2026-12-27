@@ -118,7 +118,8 @@ class SyncEngine(
                 is WriteResult.Rejected -> {
                     synchronized(store) {
                         val now = store.outboxAll().firstOrNull { it.id == row.id } ?: return@synchronized
-                        val retryable = result.code >= 500
+                        // 408 too slow, 423 locked by another client, 429 too many requests: all pass by themselves
+                        val retryable = result.code >= 500 || result.code in setOf(408, 423, 429)
                         store.outboxUpdate(now.copy(attempts = now.attempts + 1, lastCode = result.code, state = if (retryable) OutboxState.Pending else OutboxState.Failed))
                     }
                     held += row.href; failed++

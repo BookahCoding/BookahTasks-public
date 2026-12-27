@@ -1,7 +1,6 @@
 package dev.bookah.tasks
 
 import androidx.lifecycle.ViewModel
-import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import dev.bookah.tasks.data.Completion
 import dev.bookah.tasks.data.IcsPatcher
@@ -41,9 +40,9 @@ enum class Phase { Loading, SignedOut, SignedIn }
 data class UiText(val id: Int, val arg: Int? = null, val plural: Boolean = false) {
     @androidx.compose.runtime.Composable
     fun resolve(): String = when {
-        plural && arg != null -> androidx.compose.ui.res.pluralStringResource(id, arg, arg)
-        arg == null -> androidx.compose.ui.res.stringResource(id)
-        else -> androidx.compose.ui.res.stringResource(id, arg)
+        plural && arg != null -> dev.bookah.tasks.platform.pluralStringResource(id, arg, arg)
+        arg == null -> dev.bookah.tasks.platform.stringResource(id)
+        else -> dev.bookah.tasks.platform.stringResource(id, arg)
     }
 }
 
@@ -64,6 +63,8 @@ sealed interface Screen {
 data class UiState(
     val phase: Phase = Phase.Loading,
     val signingIn: Boolean = false,
+    /** Nextcloud's sign-in page is open in the browser. */
+    val browserWaiting: Boolean = false,
     /** A plain-words message for the sign-in screen; never contains the password. */
     val signInError: UiText? = null,
     val syncing: Boolean = false,
@@ -125,7 +126,8 @@ class AppViewModel(private val graph: AppGraph) : ViewModel(), TaskActions {
     private var undoAction: (suspend () -> Unit)? = null
     private var undoJob: Job? = null
 
-    private var session: Session? = null
+    @Volatile private var session: Session? = null
+    private var refreshJob: Job? = null
     private val zone: ZoneId = ZoneId.systemDefault()
     private var loadedVersion = -1L
 
@@ -177,30 +179,67 @@ class AppViewModel(private val graph: AppGraph) : ViewModel(), TaskActions {
             _state.update { it.copy(signInError = UiText(R.string.err_need_both)) }
             return
         }
-        val candidate = Session(server, user.trim(), password)
+        if (_state.value.signingIn) return
         _state.update { it.copy(signingIn = true, signInError = null) }
-        viewModelScope.launch {
-            // tasks only: the event calendars (possibly years of events) come with the first normal refresh, after sign-in
-            val report = syncNow(candidate, tasksOnly = true)
-            // nothing is saved unless the server answered: a wrong password or no network keeps the user on this screen
-            if (report.error != null) {
-                val why = when {
-                    report.offline -> R.string.err_unreachable
-                    report.errorCode == SYNC_CRASHED -> R.string.err_sign_in_failed
-                    else -> R.string.err_not_accepted
-                }
-                _state.update { it.copy(signingIn = false, signInError = UiText(why)) }
+        viewModelScope.launch { signInWith(Session(server, user.trim(), password)) }
+    }
+
+    private var browserJob: Job? = null
+
+    /** Sign-in on Nextcloud's own page: it makes an app password for this app, and nobody types one. */
+    fun signInWithBrowser(serverInput: String) {
+        val server = normalizeServerAddress(serverInput)
+        if (server == null) {
+            _state.update { it.copy(signInError = UiText(R.string.err_address_https)) }
+            return
+        }
+        if (_state.value.signingIn) return
+        _state.update { it.copy(signingIn = true, signInError = null) }
+        browserJob = viewModelScope.launch {
+            val flow = dev.bookah.tasks.data.LoginFlow(graph.http)
+            val found = try {
+                val started = flow.start(server)
+                _state.update { it.copy(browserWaiting = true) }
+                graph.host.openLink(started.page)
+                flow.await(started)
+            } catch (e: java.io.IOException) {
+                _state.update { it.copy(signingIn = false, browserWaiting = false, signInError = UiText(R.string.err_unreachable)) }
+                return@launch
+            } catch (e: dev.bookah.tasks.data.CalDavException) {
+                _state.update { it.copy(signingIn = false, browserWaiting = false, signInError = UiText(R.string.err_no_nextcloud)) }
                 return@launch
             }
-            graph.sessions.save(candidate)
-            session = candidate
-            firstSyncDone = true
-            graph.noteSync(report)
-            RefreshWorker.schedule(graph.appContext)
-            _state.update { it.copy(signingIn = false, phase = Phase.SignedIn, signedInUser = candidate.user, lastReport = report, lastSyncMs = System.currentTimeMillis()) }
-            reload()
-            refresh()          // now the event calendars too, in the background
+            _state.update { it.copy(browserWaiting = false) }
+            if (found == null) _state.update { it.copy(signingIn = false, signInError = UiText(R.string.err_browser_timeout)) } else signInWith(found)
         }
+    }
+
+    fun cancelBrowserSignIn() {
+        browserJob?.cancel()
+        _state.update { it.copy(signingIn = false, browserWaiting = false) }
+    }
+
+    private suspend fun signInWith(candidate: Session) {
+        // tasks only: the event calendars (possibly years of events) come with the first normal refresh, after sign-in
+        val report = syncNow(candidate, tasksOnly = true)
+        // nothing is saved unless the server answered: a wrong password or no network keeps the user on this screen
+        if (report.error != null) {
+            val why = when {
+                report.offline -> R.string.err_unreachable
+                report.errorCode == SYNC_CRASHED -> R.string.err_sign_in_failed
+                else -> R.string.err_not_accepted
+            }
+            _state.update { it.copy(signingIn = false, signInError = UiText(why)) }
+            return
+        }
+        graph.sessions.save(candidate)
+        session = candidate
+        firstSyncDone = true
+        graph.noteSync(report)
+        graph.host.startBackgroundRefresh()
+        _state.update { it.copy(signingIn = false, phase = Phase.SignedIn, signedInUser = candidate.user, lastReport = report, lastSyncMs = System.currentTimeMillis()) }
+        reload()
+        refresh()          // now the event calendars too, in the background
     }
 
     /**
@@ -208,7 +247,13 @@ class AppViewModel(private val graph: AppGraph) : ViewModel(), TaskActions {
      * with an error, never a crash of the screen ([SYNC_CRASHED]).
      */
     private suspend fun syncNow(s: Session, tasksOnly: Boolean = false): SyncReport = try {
-        io { graph.syncLock.withLock { (if (tasksOnly) graph.syncTasksOnly else graph.sync).sync(graph.apiFactory(s)) } }
+        io {
+            graph.syncLock.withLock {
+                // signed out while this run waited for its turn: nothing may be brought back
+                if (!tasksOnly && session != s) SyncReport(0, 0, 0, 0, offline = true)
+                else (if (tasksOnly) graph.syncTasksOnly else graph.sync).sync(graph.apiFactory(s))
+            }
+        }
     } catch (e: kotlinx.coroutines.CancellationException) {
         throw e
     } catch (e: Exception) {
@@ -219,11 +264,11 @@ class AppViewModel(private val graph: AppGraph) : ViewModel(), TaskActions {
         val s = session ?: return
         if (_state.value.syncing) return
         _state.update { it.copy(syncing = true) }
-        viewModelScope.launch {
-            val startedAt = android.os.SystemClock.elapsedRealtime()
+        refreshJob = viewModelScope.launch {
+            val startedAt = monotonicMs()
             val report = syncNow(s)
             graph.noteSync(report)
-            val took = android.os.SystemClock.elapsedRealtime() - startedAt
+            val took = monotonicMs() - startedAt
             _state.update { it.copy(speed = it.speed.copy(syncMs = took), syncing = false, lastReport = report, lastSyncMs = if (report.error == null) System.currentTimeMillis() else it.lastSyncMs) }
             firstSyncDone = true
             reload()
@@ -255,12 +300,15 @@ class AppViewModel(private val graph: AppGraph) : ViewModel(), TaskActions {
         }
         if (!firstSyncDone) return          // the reload after the first sync asks again
         pendingLink = null
-        android.widget.Toast.makeText(graph.appContext, R.string.msg_task_not_found, android.widget.Toast.LENGTH_SHORT).show()
+        say(R.string.msg_task_not_found)
     }
+
+    /** The date changed while the app was open: the day strip shows the new day (the lists follow [dev.bookah.tasks.ui.rememberToday] by themselves). */
+    fun dayChanged() { if (_state.value.phase == Phase.SignedIn) scheduleEvents() }
 
     /** Coming back to the app: pick up what a background refresh changed meanwhile. */
     fun onResume() {
-        _state.update { it.copy(calendarInstalled = calendarInstalled()) }          // BookahCalendar may have been installed or removed meanwhile
+        _state.update { it.copy(calendarInstalled = graph.host.calendarInstalled()) }          // BookahCalendar may have been installed or removed meanwhile
         if (_state.value.phase == Phase.SignedIn) viewModelScope.launch {
             reload()
             // back in the app: sync now when the last successful sync is old (the background job may have been paused by the phone)
@@ -271,11 +319,11 @@ class AppViewModel(private val graph: AppGraph) : ViewModel(), TaskActions {
 
     /** Asks GitHub (the releases repository this build was made with) whether a newer version exists. Only on the button; does nothing in builds without one. */
     fun checkUpdates() {
-        val repo = BuildConfig.RELEASES_REPO
+        val repo = graph.host.releasesRepo
         if (repo.isBlank() || _state.value.updateBusy) return
         _state.update { it.copy(updateBusy = true, updateResult = null) }
         viewModelScope.launch {
-            val r = dev.bookah.tasks.data.UpdateChecker(graph.http).check(repo, BuildConfig.VERSION_NAME)
+            val r = dev.bookah.tasks.data.UpdateChecker(graph.http).check(repo, graph.host.versionName)
             _state.update { it.copy(updateBusy = false, updateResult = r) }
         }
     }
@@ -283,11 +331,11 @@ class AppViewModel(private val graph: AppGraph) : ViewModel(), TaskActions {
     /** Reads the saved copy and parses the tasks of the shown lists (off the main thread). Skipped when nothing changed. */
     private suspend fun reload() {
         val version = graph.store.version()
-        val crash = io { CrashLog.read(graph.appContext) }
+        val crash = io { graph.host.crashLog() }
         scheduleEvents()          // on its own: the tasks never wait for the calendar events
         if (version == loadedVersion && _state.value.lists.isNotEmpty()) { _state.update { it.copy(crashLog = crash) }; resolveLink(); return }
-        dev.bookah.tasks.widget.WidgetRefresh.request(graph.appContext)          // the saved copy changed (a sync, a sign-in, a hidden list): the home-screen widget reads it again
-        val loadStart = android.os.SystemClock.elapsedRealtime()
+        graph.host.tasksChanged()          // the saved copy changed (a sync, a sign-in, a hidden list): the home-screen widget reads it again
+        val loadStart = monotonicMs()
         val queue = withContext(Dispatchers.Default) { graph.store.outboxAll() }
         fun titleOf(ics: String?): String? = ics?.let { TaskParser.parse(StoredObject("/x.ics", 0, "", it), zone).firstOrNull { t -> !t.isOccurrenceCopy }?.title }
         val pending = queue.filter { it.state == OutboxState.Pending }.map { it.href }.toSet()
@@ -301,14 +349,14 @@ class AppViewModel(private val graph: AppGraph) : ViewModel(), TaskActions {
             lists to tasks
         }
         loadedVersion = version
-        val now = android.os.SystemClock.elapsedRealtime()
+        val now = monotonicMs()
         _state.update { st ->
             val open = st.openTask?.let { o -> tasks.firstOrNull { it.href == o.href && it.uid == o.uid } }
             val screen = (st.screen as? Screen.OneList)?.takeIf { s -> lists.none { it.id == s.listId } }?.let { Screen.Schedule } ?: st.screen
             st.copy(lists = lists, tasks = tasks, openTask = open, screen = screen, reordering = st.reordering && screen is Screen.OneList,
                 crashLog = crash, unreadable = TaskParser.failures.get(),
                 pending = pending, conflicts = conflicts, failed = failed,
-                speed = st.speed.copy(loadMs = now - loadStart, coldStartMs = st.speed.coldStartMs ?: if (tasks.isNotEmpty()) now - BookahApp.screenCreatedAt else null))
+                speed = st.speed.copy(loadMs = now - loadStart, coldStartMs = st.speed.coldStartMs ?: if (tasks.isNotEmpty()) now - AppGraph.screenCreatedAt else null))
         }
         graph.rescheduleReminders()          // alarms follow every change the owner makes or a sync brings
         resolveLink()
@@ -360,8 +408,6 @@ class AppViewModel(private val graph: AppGraph) : ViewModel(), TaskActions {
         _state.update { it.copy(dayEvents = events) }
     }
 
-    private fun calendarInstalled(): Boolean = runCatching { graph.appContext.packageManager.getLaunchIntentForPackage(CALENDAR_PACKAGE) != null }.getOrDefault(false)
-
     fun setShowEvents(listId: Long, show: Boolean) {
         viewModelScope.launch { io { graph.store.setShowEvents(listId, show) }; _state.update { it.copy(lists = graph.store.lists()) }; scheduleEvents() }
     }
@@ -369,11 +415,9 @@ class AppViewModel(private val graph: AppGraph) : ViewModel(), TaskActions {
     fun setDayStrip(on: Boolean) { viewModelScope.launch { graph.prefs.setDayStrip(on) } }
 
     /** A tap on an event in the strip: BookahCalendar opens if it is installed; otherwise nothing happens (the strip is read only). */
-    fun openCalendar() {
-        val ctx = graph.appContext
-        val launch = runCatching { ctx.packageManager.getLaunchIntentForPackage(CALENDAR_PACKAGE) }.getOrNull() ?: return
-        runCatching { ctx.startActivity(launch.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
-    }
+    fun openCalendar() = graph.host.openCalendar()
+
+    private fun say(id: Int) { if (!graph.host.shortMessage(id)) _state.update { it.copy(message = UiText(id)) } }
 
     fun setListVisible(listId: Long, visible: Boolean) {
         graph.store.setVisible(listId, visible)
@@ -383,7 +427,7 @@ class AppViewModel(private val graph: AppGraph) : ViewModel(), TaskActions {
     fun show(screen: Screen) = _state.update { it.copy(screen = screen, openTask = null, settingsOpen = false, reordering = false, searchOpen = false, searchQuery = "") }
     /** A finished copy of a repeating task shares its address with the live task, so it is never opened for editing. */
     fun openTask(t: Task?) { if (t?.isOccurrenceCopy != true) _state.update { it.copy(openTask = t) } }
-    fun openSettings(open: Boolean) = _state.update { it.copy(settingsOpen = open) }
+    fun openSettings(open: Boolean) = _state.update { it.copy(settingsOpen = open, searchOpen = false, searchQuery = "") }
 
     /** The search page opens over the current screen (a new search starts empty); Back closes it again. */
     fun openSearch(open: Boolean) = _state.update { it.copy(searchOpen = open, searchQuery = if (open) it.searchQuery.takeIf { _ -> it.searchOpen }.orEmpty() else "", settingsOpen = false) }
@@ -396,7 +440,7 @@ class AppViewModel(private val graph: AppGraph) : ViewModel(), TaskActions {
         else if (it.screen != Screen.Schedule) it.copy(screen = Screen.Schedule) else it
     }
 
-    fun clearCrashLog() { CrashLog.clear(graph.appContext); _state.update { it.copy(crashLog = "") } }
+    fun clearCrashLog() { graph.host.clearCrashLog(); _state.update { it.copy(crashLog = "") } }
 
     /** Signing out forgets the phone's copy, including changes not yet sent, so with changes waiting the owner is asked first. */
     fun signOut() {
@@ -406,13 +450,17 @@ class AppViewModel(private val graph: AppGraph) : ViewModel(), TaskActions {
     fun cancelSignOut() = _state.update { it.copy(confirmSignOut = false) }
 
     fun signOutNow() {
-        _state.update { it.copy(confirmSignOut = false) }
+        session = null
+        refreshJob?.cancel()
+        eventsJob?.cancel()
+        graph.host.stopBackgroundRefresh()
+        // the sign-in page at once, but busy until everything is really gone (a sync may still be finishing)
+        _state.update { UiState(phase = Phase.SignedOut, prefs = it.prefs, signingIn = true) }
         viewModelScope.launch {
-            io { graph.sessions.clear(); graph.store.clearAll() }
-            dev.bookah.tasks.widget.WidgetRefresh.request(graph.appContext)          // the widget must not keep showing the signed-out account's tasks
-            RefreshWorker.cancel(graph.appContext)
-            ReminderScheduler(graph.appContext).reschedule(emptyList())          // no alarms for a task list that is no longer here
-            session = null
+            // under both locks: a sync or a change that is under way ends first and cannot write into the emptied store
+            io { graph.syncLock.withLock { graph.writeLock.withLock { graph.sessions.clear(); graph.store.clearAll() } } }
+            graph.host.tasksChanged()          // the widget must not keep showing the signed-out account's tasks
+            graph.host.scheduleReminders(emptyList())          // no alarms for a task list that is no longer here
             loadedVersion = -1L
             loadedEvents = Unit
             pendingLink = null              // a link that was waiting is dropped, and the next sign-in starts fresh
@@ -440,8 +488,8 @@ class AppViewModel(private val graph: AppGraph) : ViewModel(), TaskActions {
     /** Reads the saved copy again and asks for a push a few seconds later (longer than the undo window, so a quick undo never reaches the server). */
     private suspend fun afterChange() {
         reload()
-        PushWorker.enqueue(graph.appContext, delaySeconds = UNDO_SECONDS + 2L)
-        dev.bookah.tasks.widget.WidgetRefresh.request(graph.appContext)          // the home-screen widget shows the change at once
+        graph.host.pushSoon(UNDO_SECONDS + 2L)
+        graph.host.tasksChanged()          // the home-screen widget shows the change at once
     }
 
     private fun icsOf(t: Task): String? = graph.store.objectByHref(t.href)?.ics
@@ -480,7 +528,7 @@ class AppViewModel(private val graph: AppGraph) : ViewModel(), TaskActions {
     fun openShared(shared: dev.bookah.tasks.data.SharedTask?) {
         viewModelScope.launch {
             if (_state.first { it.phase != Phase.Loading }.phase != Phase.SignedIn) {
-                if (shared != null && shared.title.isNotBlank()) android.widget.Toast.makeText(graph.appContext, R.string.msg_share_signed_out, android.widget.Toast.LENGTH_LONG).show()
+                if (shared != null && shared.title.isNotBlank()) say(R.string.msg_share_signed_out)
                 return@launch
             }
             val fill = shared?.takeIf { it.title.isNotBlank() || it.url != null }?.let { QuickPrefill(it.title, it.url, it.notes, System.nanoTime()) }
@@ -651,7 +699,7 @@ class AppViewModel(private val graph: AppGraph) : ViewModel(), TaskActions {
             if (_state.first { it.phase != Phase.Loading }.phase != Phase.SignedIn) return@launch
             reload()
             val t = _state.value.tasks.firstOrNull { it.href == href && it.uid == uid && !it.isOccurrenceCopy }
-            if (t == null) { android.widget.Toast.makeText(graph.appContext, R.string.msg_task_not_found, android.widget.Toast.LENGTH_SHORT).show(); return@launch }
+            if (t == null) { say(R.string.msg_task_not_found); return@launch }
             // a read-only list cannot be rescheduled: then only the page opens (as on the page itself, where Reschedule is hidden)
             val writable = _state.value.lists.firstOrNull { it.id == t.listId }?.editable == true
             _state.update { it.copy(openTask = t, settingsOpen = false, askReschedule = if (t.isOpen && writable) t.href + "|" + t.uid else null) }
@@ -762,13 +810,7 @@ class AppViewModel(private val graph: AppGraph) : ViewModel(), TaskActions {
 
     companion object {
         const val UNDO_SECONDS = 6
-        const val CALENDAR_PACKAGE = "dev.bookah.calendar"
         /** The error code of a sync that threw instead of answering (shown as "Sync did not finish"). */
         const val SYNC_CRASHED = -1
-    }
-
-    class Factory(private val graph: AppGraph) : ViewModelProvider.Factory {
-        @Suppress("UNCHECKED_CAST")
-        override fun <T : ViewModel> create(modelClass: Class<T>): T = AppViewModel(graph) as T
     }
 }

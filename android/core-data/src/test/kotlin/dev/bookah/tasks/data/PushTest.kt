@@ -116,6 +116,17 @@ class PushTest {
         assertEquals(0, r.sync().pushed)                           // a failed row waits for the owner (Build B: retry or discard)
     }
 
+    @Test fun aBusyServerIsTriedAgainNotTreatedAsARefusal() {
+        for (code in listOf(408, 423, 429)) {
+            val r = Rig()
+            r.outbox.edit(HREF, "EDIT-1"); r.dav.rejectWith = code
+            r.sync()
+            assertEquals("$code", OutboxState.Pending, r.store.outboxAll().single().state)
+            r.dav.rejectWith = null
+            assertEquals("$code", 1, r.sync().pushed)
+        }
+    }
+
     @Test fun editDuringPushIsKept() {
         val r = Rig()
         r.outbox.edit(HREF, "EDIT-1")

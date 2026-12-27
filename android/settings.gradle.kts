@@ -19,3 +19,4 @@ dependencyResolutionManagement {
 include(":core-data")
 include(":design")
 include(":app")
+include(":desktop")

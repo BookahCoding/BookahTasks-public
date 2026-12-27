@@ -37,7 +37,7 @@ class TodayWidgetService : RemoteViewsService() {
                     failed = false
                 }
             } catch (e: Exception) {
-                CrashLog.record(context, e)
+                CrashLog.record(CrashLog.file(context.filesDir), e)
                 rows = emptyList(); failed = true
             }
         }

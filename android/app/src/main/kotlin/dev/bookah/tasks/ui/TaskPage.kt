@@ -50,8 +50,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.platform.LocalUriHandler
-import androidx.compose.ui.res.stringResource
+import dev.bookah.tasks.platform.stringResource
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
@@ -74,7 +73,7 @@ fun TaskPage(task: Task, env: RowEnv, onClose: () -> Unit) {
     val words = env.words
     val a = env.actions
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    val uri = LocalUriHandler.current
+    val host = dev.bookah.tasks.LocalHost.current
 
     var title by remember(task.href, task.uid) { mutableStateOf(task.title) }
     var notes by remember(task.href, task.uid) { mutableStateOf(task.notes.orEmpty()) }
@@ -148,7 +147,7 @@ fun TaskPage(task: Task, env: RowEnv, onClose: () -> Unit) {
                 }
                 task.url?.let { u ->
                     val web = u.startsWith("https://", true) || u.startsWith("http://", true)
-                    InfoRow(stringResource(R.string.label_link), u, onClick = if (web) ({ uri.openUri(u) }) else null)
+                    InfoRow(stringResource(R.string.label_link), u, onClick = if (web) ({ host.openLink(u) }) else null)
                 }
             }
             RemindersSection(task, words, env.zone, editable && !task.isOccurrenceCopy, onSet = { a.setReminders(task, it) }, onDefaults = { a.useDefaultReminders(task) })

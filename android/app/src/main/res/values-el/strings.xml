@@ -4,7 +4,7 @@
 
     <!-- sign in -->
     <string name="sign_in_title">Σύνδεση στο Nextcloud</string>
-    <string name="sign_in_hint">Γράψτε τη διεύθυνση του διακομιστή, το όνομα χρήστη και έναν κωδικό εφαρμογής για το BookahTasks (Nextcloud: Ρυθμίσεις, Ασφάλεια, Συσκευές και συνεδρίες). Ο κωδικός φυλάσσεται κρυπτογραφημένος σε αυτό το τηλέφωνο και δεν εμφανίζεται ποτέ.</string>
+    <string name="sign_in_hint">Γράψτε τη διεύθυνση του διακομιστή, το όνομα χρήστη και έναν κωδικό εφαρμογής για το BookahTasks (Nextcloud: Ρυθμίσεις, Ασφάλεια, Συσκευές και συνεδρίες). Ο κωδικός φυλάσσεται κρυπτογραφημένος σε αυτή τη συσκευή και δεν εμφανίζεται ποτέ.</string>
     <string name="field_server">Διεύθυνση διακομιστή</string>
     <string name="field_user">Όνομα χρήστη</string>
     <string name="field_password">Κωδικός εφαρμογής</string>
@@ -137,11 +137,11 @@
     <string name="settings_about">Σχετικά</string>
     <string name="settings_version">Έκδοση %1$s</string>
     <string name="settings_privacy">Η εφαρμογή μιλά μόνο με το Nextcloud σας. Χωρίς αναλύσεις, χωρίς λογαριασμούς, χωρίς τεχνητή νοημοσύνη.</string>
-    <string name="settings_crash">Αρχείο σφαλμάτων (μένει σε αυτό το τηλέφωνο)</string>
+    <string name="settings_crash">Αρχείο σφαλμάτων (μένει σε αυτή τη συσκευή)</string>
     <string name="settings_crash_none">Δεν έχουν καταγραφεί σφάλματα.</string>
     <string name="settings_crash_clear">Καθαρισμός αρχείου</string>
     <string name="settings_hour_format">%1$02d:00</string>
-    <string name="settings_unreadable">%1$d στοιχεία στο τηλέφωνο δεν μπόρεσαν να διαβαστούν και δεν εμφανίζονται.</string>
+    <string name="settings_unreadable">%1$d στοιχεία σε αυτή τη συσκευή δεν μπόρεσαν να διαβαστούν και δεν εμφανίζονται.</string>
 
     <!-- Phase 2 Build B: editing -->
     <string name="msg_cant_change">Η αλλαγή δεν έγινε. Έλεγξε την εργασία και δοκίμασε ξανά.</string>
@@ -390,4 +390,23 @@
     <string name="widget_error">Δεν ήταν δυνατή η ανάγνωση των εργασιών. Πατήστε για άνοιγμα.</string>
     <string name="widget_mark_done">Ολοκλήρωση: %1$s</string>
     <string name="widget_reopen">Επαναφορά: %1$s</string>
+
+    <!-- browser sign-in and the Windows program -->
+    <string name="sign_in_browser_hint">Γράψε τη διεύθυνση του Nextcloud σου. Η δική του σελίδα σύνδεσης ανοίγει στον περιηγητή· η εφαρμογή δεν βλέπει ποτέ τον κωδικό σου.</string>
+    <string name="sign_in_browser">Συνέχεια στον περιηγητή</string>
+    <string name="sign_in_waiting">Ολοκλήρωσε τη σύνδεση στη σελίδα που άνοιξε στον περιηγητή και γύρισε εδώ.</string>
+    <string name="sign_in_use_password">Χρήση κωδικού εφαρμογής</string>
+    <string name="sign_in_use_browser">Σύνδεση με τον περιηγητή</string>
+    <string name="err_no_nextcloud">Δεν υπάρχει σελίδα σύνδεσης Nextcloud σε αυτή τη διεύθυνση. Έλεγξε τη διεύθυνση ή χρησιμοποίησε κωδικό εφαρμογής.</string>
+    <string name="err_browser_timeout">Η σύνδεση δεν ολοκληρώθηκε εγκαίρως. Δοκίμασε ξανά.</string>
+    <string name="pc">Αυτός ο υπολογιστής</string>
+    <string name="pc_reminders">Υπενθυμίσεις σε αυτόν τον υπολογιστή</string>
+    <string name="pc_reminders_hint">Κλείσε το αν σου φτάνει το τηλέφωνο.</string>
+    <string name="pc_tray">Να συνεχίζει όταν κλείνει το παράθυρο</string>
+    <string name="pc_tray_hint">Περιμένει δίπλα στο ρολόι, για να χτυπούν οι υπενθυμίσεις. Το κλείνεις από το μενού του εκεί.</string>
+    <string name="pc_autostart">Εκκίνηση με τα Windows</string>
+    <string name="tray_open">Άνοιγμα του BookahTasks</string>
+    <string name="tray_quit">Έξοδος</string>
+    <string name="reminder_open">Άνοιγμα</string>
+    <string name="reminder_dismiss">Κλείσιμο</string>
 </resources>

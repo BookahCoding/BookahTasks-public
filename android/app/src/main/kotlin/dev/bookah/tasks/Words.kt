@@ -1,6 +1,5 @@
 package dev.bookah.tasks
 
-import android.content.res.Resources
 import dev.bookah.tasks.data.Priority
 import dev.bookah.tasks.data.Reminder
 import dev.bookah.tasks.data.ReminderChoice
@@ -20,9 +19,9 @@ import java.time.format.TextStyle
 import java.util.Locale
 
 /** Turns dates, reminders and repeat rules into words in the phone's language (English or Greek come from the string resources). */
-class Words(private val res: Resources, private val locale: Locale = Locale.getDefault()) {
+class Words(private val res: Texts, private val locale: Locale = Locale.getDefault()) {
     private val timeFmt = DateTimeFormatter.ofPattern("HH:mm")
-    private fun s(id: Int, vararg a: Any) = res.getString(id, *a)
+    private fun s(id: Int, vararg a: Any) = res.get(id, *a)
 
     /** "Today", "Tomorrow", "Yesterday", else "Wed 18 Nov" (with the year when it is not this year). */
     fun day(d: LocalDate, today: LocalDate): String = when (d) {
@@ -92,7 +91,7 @@ class Words(private val res: Resources, private val locale: Locale = Locale.getD
             text = s(R.string.repeat_nth, text, nth(nthN, nthDay), nthDay.getDisplayName(TextStyle.FULL, locale))
         }
         when (val e = spec.end) {
-            is RepeatEnd.Count -> text = res.getQuantityString(R.plurals.repeat_times_n, e.times, text, e.times)
+            is RepeatEnd.Count -> text = res.plural(R.plurals.repeat_times_n, e.times, text, e.times)
             is RepeatEnd.Until -> text = s(R.string.repeat_until, text, day(e.day, today))
             RepeatEnd.Never -> {}
         }
@@ -146,7 +145,7 @@ class Words(private val res: Resources, private val locale: Locale = Locale.getD
         }
         val days = rule.byDay.mapNotNull { code -> dayOfWeek(code.filter { it.isLetter() }) }.distinct()
         if (days.isNotEmpty() && rule.frequency == "WEEKLY") text = s(R.string.repeat_on, text, dayList(days))
-        rule.count?.let { text = res.getQuantityString(R.plurals.repeat_times_n, it, text, it) }
+        rule.count?.let { text = res.plural(R.plurals.repeat_times_n, it, text, it) }
         rule.untilMs?.let { text = s(R.string.repeat_until, text, day(Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()).toLocalDate(), today)) }
         return text
     }

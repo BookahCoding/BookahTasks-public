@@ -8,9 +8,6 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.first
-import kotlinx.serialization.Serializable
-import kotlinx.serialization.builtins.ListSerializer
-import kotlinx.serialization.json.Json
 import java.security.KeyStore
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -24,18 +21,18 @@ private val Context.vaultDataStore by preferencesDataStore("vault")
  * if it is lost (a restore onto another phone) every value reads as empty and the owner signs in and adds the feed again.
  * Nothing secret is ever written to a log or a plain file.
  */
-class KeystoreVault(private val context: Context) {
-    suspend fun get(name: String): String? {
+class KeystoreVault(private val context: Context) : Vault {
+    override suspend fun get(name: String): String? {
         val stored = context.vaultDataStore.data.first()[stringPreferencesKey(name)] ?: return null
         return runCatching { decrypt(stored) }.getOrNull()
     }
 
-    suspend fun put(name: String, value: String) {
+    override suspend fun put(name: String, value: String) {
         val enc = encrypt(value)
         context.vaultDataStore.edit { it[stringPreferencesKey(name)] = enc }
     }
 
-    suspend fun remove(name: String) {
+    override suspend fun remove(name: String) {
         context.vaultDataStore.edit { it.remove(stringPreferencesKey(name)) }
     }
 
@@ -66,22 +63,4 @@ class KeystoreVault(private val context: Context) {
     }
 
     private companion object { const val ALIAS = "bookahtasks-vault" }
-}
-
-/** The signed-in Nextcloud account: three small values in the vault. */
-class VaultSessionStore(private val vault: KeystoreVault) : SessionStore {
-    override suspend fun load(): Session? {
-        val server = vault.get("server") ?: return null
-        val user = vault.get("user") ?: return null
-        val pw = vault.get("secret") ?: return null
-        return Session(server, user, pw)
-    }
-
-    override suspend fun save(session: Session) {
-        vault.put("server", session.server); vault.put("user", session.user); vault.put("secret", session.appPassword)
-    }
-
-    override suspend fun clear() {
-        vault.remove("server"); vault.remove("user"); vault.remove("secret")
-    }
 }

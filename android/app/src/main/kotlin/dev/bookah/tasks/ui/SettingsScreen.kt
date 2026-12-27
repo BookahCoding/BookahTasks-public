@@ -34,10 +34,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.stringResource
+import dev.bookah.tasks.platform.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import dev.bookah.tasks.BuildConfig
 import dev.bookah.tasks.R
 import dev.bookah.tasks.UiState
 import dev.bookah.tasks.design.Appearance
@@ -53,6 +52,7 @@ fun SettingsScreen(
     onDefaultList: (String?) -> Unit, onRetry: (Long) -> Unit, onDiscard: (Long) -> Unit,
     onDayStrip: (Boolean) -> Unit = {}, onShowEvents: (Long, Boolean) -> Unit = { _, _ -> }, onCheckUpdates: () -> Unit = {},
 ) {
+    val host = dev.bookah.tasks.LocalHost.current
     var chooseList by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
     if (chooseList) DefaultListDialog(state, onPick = { onDefaultList(it); chooseList = false }, onDismiss = { chooseList = false })
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
@@ -81,12 +81,10 @@ fun SettingsScreen(
                 }
 
                 Group(stringResource(R.string.settings_reminders))
-                val ctx = androidx.compose.ui.platform.LocalContext.current
-                val allowed = dev.bookah.tasks.ReminderNotifier.notificationsAllowed(ctx)
+                val allowed = host.remindersAllowed()
                 Text(stringResource(if (allowed) R.string.settings_notif_on else R.string.settings_notif_off), color = if (allowed) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error)
-                if (!allowed) OutlinedButton({
-                    ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, ctx.packageName).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
-                }) { Text(stringResource(R.string.settings_notif_allow)) }
+                if (!allowed) dev.bookah.tasks.platform.AllowRemindersButton()
+                dev.bookah.tasks.platform.DeviceSettings()
 
                 Group(stringResource(R.string.settings_strip))
                 SwitchRow(state.prefs.showDayStrip, onDayStrip) { Text(stringResource(R.string.settings_strip_show), Modifier.weight(1f)) }
@@ -156,7 +154,7 @@ fun SettingsScreen(
                     }
                 }
                 Button(onSync, enabled = !state.syncing) { Text(stringResource(R.string.nav_refresh)) }
-                Text(stringResource(R.string.settings_sync_note), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (!host.isDesktop) Text(stringResource(R.string.settings_sync_note), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
                 Group(stringResource(R.string.speed))
                 val sp = state.speed
@@ -168,8 +166,8 @@ fun SettingsScreen(
                 )
 
                 Group(stringResource(R.string.settings_about))
-                Text(stringResource(R.string.settings_version, BuildConfig.VERSION_NAME))
-                if (BuildConfig.RELEASES_REPO.isNotBlank()) {
+                Text(stringResource(R.string.settings_version, host.versionName))
+                if (host.releasesRepo.isNotBlank()) {
                     Text(stringResource(R.string.updates_on), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     OutlinedButton(onCheckUpdates, enabled = !state.updateBusy) {
                         Text(stringResource(if (state.updateBusy) R.string.updates_checking else R.string.updates_check))
@@ -178,8 +176,7 @@ fun SettingsScreen(
                         is dev.bookah.tasks.data.UpdateResult.UpToDate -> Text(stringResource(R.string.updates_latest, u.version))
                         is dev.bookah.tasks.data.UpdateResult.Available -> {
                             Text(stringResource(R.string.updates_available, u.version))
-                            val ctx = androidx.compose.ui.platform.LocalContext.current
-                            androidx.compose.material3.Button({ runCatching { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(u.pageUrl))) } }) {
+                            androidx.compose.material3.Button({ host.openLink(u.pageUrl) }) {
                                 Text(stringResource(R.string.updates_open))
                             }
                         }

@@ -12,3 +12,4 @@ design-reference/
 
 # local agent work folders
 .claude/
+/dist/

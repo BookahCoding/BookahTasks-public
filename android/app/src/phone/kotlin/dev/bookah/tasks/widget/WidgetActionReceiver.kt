@@ -39,7 +39,7 @@ class WidgetActionReceiver : BroadcastReceiver() {
                 graph.rescheduleReminders()
             } catch (e: Exception) {
                 // nothing that is not saved was changed; the redraw below shows the truth
-                dev.bookah.tasks.CrashLog.record(context, e)
+                dev.bookah.tasks.CrashLog.record(dev.bookah.tasks.CrashLog.file(context.filesDir), e)
             } finally {
                 WidgetRefresh.scheduleAt(context, System.currentTimeMillis() + 125_000L, 12)          // the two minutes are over: struck rows and the note go
                 WidgetRefresh.request(context)

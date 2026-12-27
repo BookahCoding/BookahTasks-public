@@ -24,7 +24,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.stringResource
+import dev.bookah.tasks.platform.stringResource
 import androidx.compose.ui.unit.dp
 import dev.bookah.tasks.R
 import dev.bookah.tasks.Screen
@@ -61,6 +61,7 @@ class RowEnv(
 private fun TaskLine(env: RowEnv, t: Task, showList: Boolean, indent: Int = 0, moves: List<Pair<String, () -> Unit>> = emptyList(), moveButton: Boolean = false) {
     // an open, real task can be swiped: right = done, left = reschedule (the row always snaps back; the action is its own)
     val writable = env.state.lists.firstOrNull { it.id == t.listId }?.editable == true          // no swipes on a read-only list
+    val desktop = dev.bookah.tasks.LocalHost.current.isDesktop          // a mouse does not swipe: every row has the button instead
     val canSwipe = t.isOpen && !t.isOccurrenceCopy && writable
     val cur by androidx.compose.runtime.rememberUpdatedState(t)                                  // the swipe state outlives a recomposition: always act on the task as it is now
     val row: @Composable () -> Unit = {
@@ -68,12 +69,12 @@ private fun TaskLine(env: RowEnv, t: Task, showList: Boolean, indent: Int = 0, m
             t, env.color(t), if (showList) env.listName(t) else null, env.words, env.today, env.zone, env.progress(t), indent, env.dayKnown,
             pending = t.href in env.state.pending, onToggle = if (t.isOccurrenceCopy) null else ({ env.actions.toggle(t) }),
             onReschedule = if (canSwipe) ({ env.onReschedule(t) }) else null, moreActions = moves,
-            trailing = if (moveButton && canSwipe) ({
+            trailing = if ((moveButton || desktop) && canSwipe) ({
                 androidx.compose.material3.IconButton({ env.onReschedule(t) }) { Icon(androidx.compose.material.icons.Icons.Filled.DateRange, stringResource(R.string.swipe_reschedule)) }
             }) else null,
         ) { env.onOpen(t) }
     }
-    if (!canSwipe) { row(); return }
+    if (!canSwipe || desktop) { row(); return }
     val state = androidx.compose.material3.rememberSwipeToDismissBoxState(
         positionalThreshold = { it * 0.4f },                                                       // a short flick while scrolling must not tick a task
         confirmValueChange = { v ->
@@ -218,10 +219,10 @@ fun MainList(env: RowEnv) {
                 nodes.isEmpty() -> EmptyState(stringResource(R.string.empty_list))
                 state.reordering -> ReorderList(env, nodes)
                 else -> {
-                    val view = androidx.compose.ui.platform.LocalView.current
-                    val res = androidx.compose.ui.platform.LocalContext.current.resources
+                    val announce = dev.bookah.tasks.platform.rememberAnnouncer()
+                    val res = dev.bookah.tasks.platform.appTexts()
                     val words = MoveWords(stringResource(R.string.order_move_up), stringResource(R.string.order_move_down)) { pos, of ->
-                        @Suppress("DEPRECATION") view.announceForAccessibility(res.getString(R.string.order_moved, pos, of))
+                        announce(res.get(R.string.order_moved, pos, of))
                     }
                     LazyColumn(Modifier.fillMaxSize()) { tree(env, nodes, words = words) }
                 }
@@ -318,12 +319,12 @@ private fun MoveAllRow(env: RowEnv, overdue: List<Task>) {
         val movable = overdue.size - readOnly - repeating
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { asking = -1 },
-            title = { Text(androidx.compose.ui.res.pluralStringResource(R.plurals.overdue_confirm_title, movable, movable)) },
+            title = { Text(dev.bookah.tasks.platform.pluralStringResource(R.plurals.overdue_confirm_title, movable, movable)) },
             text = {
                 Column {
                     Text(stringResource(R.string.overdue_confirm_to, stringResource(label)))
-                    if (readOnly > 0) Text(androidx.compose.ui.res.pluralStringResource(R.plurals.overdue_confirm_readonly, readOnly, readOnly), Modifier.padding(top = 8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    if (repeating > 0) Text(androidx.compose.ui.res.pluralStringResource(R.plurals.overdue_confirm_repeating, repeating, repeating), Modifier.padding(top = 8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (readOnly > 0) Text(dev.bookah.tasks.platform.pluralStringResource(R.plurals.overdue_confirm_readonly, readOnly, readOnly), Modifier.padding(top = 8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (repeating > 0) Text(dev.bookah.tasks.platform.pluralStringResource(R.plurals.overdue_confirm_repeating, repeating, repeating), Modifier.padding(top = 8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             },
             confirmButton = { androidx.compose.material3.TextButton({ env.onMoveAll(overdue, target); asking = -1 }) { Text(stringResource(R.string.overdue_confirm_yes)) } },

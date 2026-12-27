@@ -21,6 +21,12 @@ English and Greek. Greek: see [README.el.md](README.el.md).
 - **Links with BookahCalendar**: BookahCalendar shows your tasks on their days and can open a task here; a tap on a day-strip event opens BookahCalendar when it is installed.
 - 11 colour themes, light, dark or system appearance, optional seasonal artwork, large-text and screen-reader support.
 
+## On Windows
+The same app also runs as a Windows program (`BookahTasks-X.Y.Z-setup.exe` on the [Releases](../../releases) page), with its own sign-in. It installs for your user only and needs no administrator. The installer is not signed, so Windows shows a warning the first time.
+- A menu that stays open beside the tasks on a wide window, and keyboard shortcuts (N or Ctrl+N new task, Ctrl+F search, Ctrl+Z undo, F5 sync, 1 to 7 the pages).
+- It waits next to the clock when you close the window, so reminders can ring. **They ring only while it is running** (Settings can start it with Windows). Your phone rings too; the PC's reminders can be switched off.
+- Your sign-in is kept encrypted by Windows for your user account.
+
 ## How it works with Nextcloud
 BookahTasks talks CalDAV to your own Nextcloud server and uses the task lists of the Nextcloud **Tasks** app (collections that hold `VTODO` items). A list named "Tasks" is used as the inbox. Every feature is stored in standard task fields, and an edit changes only the lines you changed, so nothing another app wrote is lost:
 
@@ -72,7 +78,7 @@ gradlew.bat :app:assembleDebug
 A signed release: put your own signing key's details in `android/keystore.properties` (not part of the repository; `storeFile`, `storePassword`, `keyAlias`, `keyPassword`) and run `tools/release-android.ps1 -Version X.Y.Z` in Windows PowerShell. `-ReleasesRepo owner/name` names the GitHub repository whose releases the app checks for updates; without it a build never checks.
 
 ## Layout
-`android/` the app (`app`, `core-data`, `design`), `docs/` credits and icon drafts, `tools/` helper scripts.
+`android/` the app (`app`, `core-data`, `design`, and `desktop` for the Windows program, which compiles the same screens), `docs/` credits and icon drafts, `tools/` helper scripts.
 
 ## Licence
 MIT, see [LICENSE](LICENSE). Third-party notices: [docs/CREDITS.md](docs/CREDITS.md) and [docs/THIRD-PARTY-NOTICES.md](docs/THIRD-PARTY-NOTICES.md).

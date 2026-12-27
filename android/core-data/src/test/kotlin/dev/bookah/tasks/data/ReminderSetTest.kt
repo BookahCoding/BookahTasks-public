@@ -35,7 +35,7 @@ class ReminderSetTest {
         // timed start 10:00 and timed deadline 17:00 on 19 Nov, plus a web-app alarm 30 minutes before the start
         val t = ics("DTSTART:20261119T080000Z", "DUE:20261119T150000Z", *FOREIGN.toTypedArray())
         assertEquals(listOf(at(19, 9, 30), at(19, 10), at(19, 16)), ringsAt(t))
-        val list = ReminderSet.of(task(t), ATHENS)
+        val list = ReminderSet.of(task(t), ATHENS, nowMs = NOW_MS)   // fixed clock: the defaults depend on how far away the deadline is
         assertTrue(list.usesDefaults)
         assertEquals(listOf(START_AT, before(true, 60)), list.own)
         assertEquals(1, list.items.count { it.source == ReminderSource.Foreign })
@@ -115,9 +115,9 @@ class ReminderSetTest {
 
     @Test fun editingFromTheDefaultsTurnsThemIntoOurOwnList() {
         val base = ics("DTSTART:20261119T080000Z", "DUE:20261119T150000Z")
-        val list = ReminderSet.of(task(base), ATHENS)
+        val list = ReminderSet.of(task(base), ATHENS, nowMs = NOW_MS)
         val out = TaskEdit.setReminders(base, list.own + before(true, 10), ATHENS)
-        assertEquals(listOf(START_AT, before(true, 60), before(true, 10)), ReminderSet.of(task(out), ATHENS).own)
+        assertEquals(listOf(START_AT, before(true, 60), before(true, 10)), ReminderSet.of(task(out), ATHENS, nowMs = NOW_MS).own)
         assertEquals(listOf(at(19, 10), at(19, 16), at(19, 16, 50)), ringsAt(out))
     }
 

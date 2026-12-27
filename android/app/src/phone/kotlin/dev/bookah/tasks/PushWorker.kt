@@ -8,9 +8,6 @@ import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withContext
 
 /**
  * Sends queued changes as soon as the phone has a network, without waiting for the 15-minute refresh (target: within a minute of the
@@ -18,17 +15,7 @@ import kotlinx.coroutines.withContext
  * tried again later, and the queue is kept.
  */
 class PushWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
-    override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
-        val graph = (applicationContext as BookahApp).graph
-        val session = graph.sessions.load() ?: return@withContext Result.success()
-        val report = try { graph.syncLock.withLock { graph.sync.sync(graph.apiFactory(session)) } }
-            catch (e: kotlinx.coroutines.CancellationException) { throw e }
-            catch (_: Exception) { return@withContext Result.retry() }
-        graph.changed.tryEmit(Unit)          // the open screen reads the saved copy again
-        dev.bookah.tasks.widget.WidgetRefresh.request(applicationContext)
-        graph.rescheduleReminders()          // tasks may have changed on the server
-        if (report.offline && graph.outbox.count() > 0) Result.retry() else Result.success()
-    }
+    override suspend fun doWork(): Result = if ((applicationContext as BookahApp).graph.pushQueued()) Result.success() else Result.retry()
 
     companion object {
         private const val NAME = "push"
@@ -41,5 +28,7 @@ class PushWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
                 .build()
             WorkManager.getInstance(context).enqueueUniqueWork(NAME, ExistingWorkPolicy.APPEND_OR_REPLACE, request)
         }
+
+        fun cancel(context: Context) = WorkManager.getInstance(context).cancelUniqueWork(NAME)
     }
 }

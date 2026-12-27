@@ -29,7 +29,7 @@ class TodayWidgetProvider : AppWidgetProvider() {
                     dev.bookah.tasks.data.SyncPolicy.isStale(graph.prefs.flow.first().lastSyncMs, System.currentTimeMillis(), dev.bookah.tasks.data.SyncPolicy.WIDGET_STALE_MS)
                 ) dev.bookah.tasks.RefreshWorker.runOnce(context)
             } catch (e: Exception) {
-                CrashLog.record(context, e)
+                CrashLog.record(CrashLog.file(context.filesDir), e)
             } finally {
                 pending.finish()
             }
@@ -53,7 +53,7 @@ class TodayWidgetProvider : AppWidgetProvider() {
                     WidgetRefresh.scheduleMidnight(context)
                 }
             } catch (e: Exception) {
-                CrashLog.record(context, e)
+                CrashLog.record(CrashLog.file(context.filesDir), e)
             } finally {
                 pending.finish()
             }

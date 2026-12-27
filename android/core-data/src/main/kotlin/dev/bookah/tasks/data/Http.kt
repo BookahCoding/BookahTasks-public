@@ -12,5 +12,5 @@ object Http {
         .build()
 
     /** The only thing the app says about itself. No names, no addresses. */
-    const val USER_AGENT = "BookahTasks (Android)"
+    @Volatile var USER_AGENT = "BookahTasks (Android)"
 }

@@ -1,12 +1,10 @@
 package dev.bookah.tasks
 
-import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
-import androidx.datastore.preferences.preferencesDataStore
 import dev.bookah.tasks.design.Appearance
 import dev.bookah.tasks.design.ThemeCatalog
 import kotlinx.coroutines.flow.Flow
@@ -28,16 +26,14 @@ data class Prefs(
     val lastSyncMs: Long? = null,
 )
 
-private val Context.dataStore: DataStore<Preferences> by preferencesDataStore("prefs")
-
-class PrefsStore(private val context: Context) {
+class PrefsStore(private val data: DataStore<Preferences>, private val lookChanged: () -> Unit = {}) {
     private val theme = stringPreferencesKey("theme")
     private val appearance = stringPreferencesKey("appearance")
     private val evening = intPreferencesKey("evening_hour")
     private val artwork = androidx.datastore.preferences.core.booleanPreferencesKey("artwork")
     private val defaultList = stringPreferencesKey("default_list")
 
-    val flow: Flow<Prefs> = context.dataStore.data.map { p ->
+    val flow: Flow<Prefs> = data.data.map { p ->
         Prefs(
             themeId = ThemeCatalog.get(p[theme] ?: ThemeCatalog.DEFAULT_ID).id,
             appearance = runCatching { Appearance.valueOf(p[appearance] ?: "") }.getOrDefault(Appearance.System),
@@ -49,13 +45,13 @@ class PrefsStore(private val context: Context) {
         )
     }
     private val lastSync = androidx.datastore.preferences.core.longPreferencesKey("last_sync_ms")
-    suspend fun setLastSync(ms: Long) { context.dataStore.edit { it[lastSync] = ms } }
+    suspend fun setLastSync(ms: Long) { data.edit { it[lastSync] = ms } }
     private val dayStrip get() = androidx.datastore.preferences.core.booleanPreferencesKey("day_strip")
-    suspend fun setDayStrip(on: Boolean) = context.dataStore.edit { it[dayStrip] = on }
+    suspend fun setDayStrip(on: Boolean) = data.edit { it[dayStrip] = on }
 
-    suspend fun setTheme(id: String) { context.dataStore.edit { it[theme] = ThemeCatalog.get(id).id }; dev.bookah.tasks.widget.WidgetRefresh.request(context) }
-    suspend fun setAppearance(a: Appearance) { context.dataStore.edit { it[appearance] = a.name }; dev.bookah.tasks.widget.WidgetRefresh.request(context) }
-    suspend fun setEveningHour(h: Int) { context.dataStore.edit { it[evening] = h.coerceIn(12, 23) }; dev.bookah.tasks.widget.WidgetRefresh.request(context) }
-    suspend fun setArtwork(on: Boolean) = context.dataStore.edit { it[artwork] = on }
-    suspend fun setDefaultListHref(href: String?) = context.dataStore.edit { if (href == null) it.remove(defaultList) else it[defaultList] = href }
+    suspend fun setTheme(id: String) { data.edit { it[theme] = ThemeCatalog.get(id).id }; lookChanged() }
+    suspend fun setAppearance(a: Appearance) { data.edit { it[appearance] = a.name }; lookChanged() }
+    suspend fun setEveningHour(h: Int) { data.edit { it[evening] = h.coerceIn(12, 23) }; lookChanged() }
+    suspend fun setArtwork(on: Boolean) = data.edit { it[artwork] = on }
+    suspend fun setDefaultListHref(href: String?) = data.edit { if (href == null) it.remove(defaultList) else it[defaultList] = href }
 }

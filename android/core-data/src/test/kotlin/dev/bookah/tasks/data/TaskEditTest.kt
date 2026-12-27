@@ -21,6 +21,14 @@ private fun w(y: Int, m: Int, d: Int, h: Int? = null, min: Int = 0) = TaskWhen(L
 private val ALARM = arrayOf("BEGIN:VALARM", "ACTION:DISPLAY", "DESCRIPTION:Reminder", "TRIGGER:-PT30M", "END:VALARM")
 
 class TaskEditTest {
+    @Test fun aDateThatStaysKeepsItsOwnTimeZone() {
+        val tz = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VTODO\r\nUID:a\r\nSUMMARY:x\r\nDTSTART;TZID=Europe/London:20261120T090000\r\nDUE;TZID=Europe/London:20261120T170000\r\nEND:VTODO\r\nEND:VCALENDAR\r\n"
+        val out = TaskEdit.setDates(tz, start = w(2026, 11, 20, 11, 0), due = w(2026, 11, 21, 19, 0), zone = ATHENS)
+        assertTrue(out, "DTSTART;TZID=Europe/London:20261120T090000" in out)
+        assertTrue(out, "DUE:20261121T170000Z" in out)
+        assertEquals(tz, TaskEdit.setDates(tz, start = w(2026, 11, 20, 11, 0), due = w(2026, 11, 20, 19, 0), zone = ATHENS))
+    }
+
     @Test fun titleAndNotesChangeOnlyTheirOwnLines() {
         val base = ics("X-APPLE-SORT-ORDER:10", "RRULE:FREQ=WEEKLY", *ALARM)
         val t = TaskEdit.setNotes(TaskEdit.setTitle(base, "Νέος, τίτλος; ναι"), "line 1\nline 2")

@@ -3,7 +3,7 @@ package dev.bookah.tasks.data
 /** When the app should sync by itself, as plain rules (tested without a screen or a clock). */
 object SyncPolicy {
     /** Coming back to the app: sync when the last successful sync is older than this. */
-    const val RESUME_STALE_MS = 5 * 60_000L
+    const val RESUME_STALE_MS = 60_000L
 
     /** The widget's own periodic update asks for a sync when the last successful one is older than this (a second path next to the background job). */
     const val WIDGET_STALE_MS = 15 * 60_000L

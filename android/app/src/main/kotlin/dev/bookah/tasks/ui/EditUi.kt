@@ -13,12 +13,10 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -30,7 +28,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.res.stringResource
+import dev.bookah.tasks.platform.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
@@ -78,20 +76,20 @@ fun QuickAddSheet(
     /** A share's text (Phase 5): the title fills the field; the link and the notes go with the first task added. */
     prefill: dev.bookah.tasks.QuickPrefill? = null,
 ) {
-    val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var text by rememberSaveable { mutableStateOf(prefill?.title.orEmpty()) }
     var sharedUrl by rememberSaveable { mutableStateOf(prefill?.url) }
     var sharedNotes by rememberSaveable { mutableStateOf(prefill?.notes) }
-    var manualStart by remember { mutableStateOf<TaskWhen?>(null) }
-    var manualDue by remember { mutableStateOf<TaskWhen?>(null) }
-    var manualPriority by remember { mutableStateOf<Priority?>(null) }
-    var manualList by remember { mutableStateOf<Long?>(null) }
+    // kept over a rotation, like the text itself
+    var manualStart by rememberSaveable(stateSaver = WhenSaver) { mutableStateOf<TaskWhen?>(null) }
+    var manualDue by rememberSaveable(stateSaver = WhenSaver) { mutableStateOf<TaskWhen?>(null) }
+    var manualPriority by rememberSaveable { mutableStateOf<Priority?>(null) }
+    var manualList by rememberSaveable { mutableStateOf<Long?>(null) }
     var dismissed by remember { mutableStateOf(emptySet<HitKind>()) }
-    var showDue by remember { mutableStateOf(false) }
+    var showDue by rememberSaveable { mutableStateOf(false) }
     var chooseList by remember { mutableStateOf(false) }
     var added by remember { mutableStateOf<String?>(null) }
     val focus = remember { FocusRequester() }
-    val res = androidx.compose.ui.platform.LocalContext.current.resources
+    val res = dev.bookah.tasks.platform.appTexts()
     val words = remember(res) { dev.bookah.tasks.Words(res) }
 
     // the parser runs on every keystroke: whatever happens inside it, typing must never crash the app (plain text is the safe answer)
@@ -131,7 +129,7 @@ fun QuickAddSheet(
         if (keepOpen) { try { focus.requestFocus() } catch (_: IllegalStateException) {} }
     }
 
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet) {
+    SheetFrame(onDismiss) {
         Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 16.dp).imePadding(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(
                 text, { text = it.replace("\n", " ") }, Modifier.fillMaxWidth().focusRequester(focus),
@@ -191,6 +189,12 @@ fun QuickAddSheet(
     )
     LaunchedEffect(Unit) { try { focus.requestFocus() } catch (_: IllegalStateException) {} }
 }
+
+/** A date with an optional time as text; "" stands for none. */
+private val WhenSaver = androidx.compose.runtime.saveable.Saver<TaskWhen?, String>(
+    save = { w -> w?.let { "${it.date}|${it.time ?: ""}" }.orEmpty() },
+    restore = { s -> s.takeIf { it.isNotEmpty() }?.split('|')?.let { (d, t) -> TaskWhen(LocalDate.parse(d), t.takeIf { it.isNotEmpty() }?.let(LocalTime::parse)) } },
+)
 
 /** Tints the recognised words in the text field without changing the text. */
 private class HitTint(private val hits: List<Hit>, private val color: androidx.compose.ui.graphics.Color) : androidx.compose.ui.text.input.VisualTransformation {
@@ -264,10 +268,9 @@ private fun QuickTimeDialog(initial: LocalTime?, onSet: (LocalTime) -> Unit, onC
 /** The swipe-left sheet (also reachable from the task page and by screen-reader actions): where should this task go? */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun RescheduleSheet(task: dev.bookah.tasks.data.Task, today: LocalDate, onPick: (dev.bookah.tasks.data.RescheduleTarget) -> Unit, onDismiss: () -> Unit) {
-    val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+fun RescheduleSheet(task: dev.bookah.tasks.data.Task, today: LocalDate, eveningHour: Int, onPick: (dev.bookah.tasks.data.RescheduleTarget) -> Unit, onDismiss: () -> Unit) {
     var pickDate by remember { mutableStateOf(false) }
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet) {
+    SheetFrame(onDismiss) {
         Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 24.dp)) {
             Text(task.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, modifier = Modifier.padding(bottom = 8.dp))
             listOf(
@@ -275,7 +278,8 @@ fun RescheduleSheet(task: dev.bookah.tasks.data.Task, today: LocalDate, onPick: 
                 dev.bookah.tasks.data.RescheduleTarget.Tomorrow to R.string.word_tomorrow, dev.bookah.tasks.data.RescheduleTarget.Weekend to R.string.resched_weekend,
                 dev.bookah.tasks.data.RescheduleTarget.NextWeek to R.string.qa_next_week,
                 dev.bookah.tasks.data.RescheduleTarget.Someday to R.string.edit_someday,
-            ).forEach { (target, label) ->
+            ).filter { (target, _) -> target != dev.bookah.tasks.data.RescheduleTarget.Evening || LocalTime.now().hour < eveningHour }          // this evening has already begun: it would be late at once
+            .forEach { (target, label) ->
                 Text(stringResource(label), Modifier.fillMaxWidth().clickable { onPick(target) }.padding(vertical = 14.dp), style = MaterialTheme.typography.bodyLarge)
             }
             Text(stringResource(R.string.qa_pick), Modifier.fillMaxWidth().clickable { pickDate = true }.padding(vertical = 14.dp), style = MaterialTheme.typography.bodyLarge)

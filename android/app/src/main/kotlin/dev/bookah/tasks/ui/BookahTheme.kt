@@ -1,10 +1,6 @@
 package dev.bookah.tasks.ui
 
-import android.app.Activity
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.runtime.SideEffect
-import androidx.compose.ui.platform.LocalView
-import androidx.core.view.WindowCompat
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
@@ -49,14 +45,7 @@ fun BookahTheme(
         outline = t.textMuted, outlineVariant = t.border,
         error = t.danger,
     )
-    // system bar icons follow the theme: light icons on a dark page, dark icons on a light page
-    val view = LocalView.current
-    if (!view.isInEditMode) SideEffect {
-        val window = (view.context as? Activity)?.window ?: return@SideEffect
-        val controller = WindowCompat.getInsetsController(window, view)
-        controller.isAppearanceLightStatusBars = !dark
-        controller.isAppearanceLightNavigationBars = !dark
-    }
+    dev.bookah.tasks.platform.SystemBars(dark)
     CompositionLocalProvider(LocalThemeColors provides t, LocalArtwork provides artwork) {
         MaterialTheme(colorScheme = scheme, content = content)
     }

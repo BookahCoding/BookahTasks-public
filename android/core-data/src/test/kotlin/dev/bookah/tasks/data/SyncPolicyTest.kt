@@ -11,16 +11,16 @@ class SyncPolicyTest {
 
     @Test fun neverSyncedIsStale() = assertTrue(SyncPolicy.isStale(null, now, SyncPolicy.RESUME_STALE_MS))
 
-    @Test fun aSyncTwoMinutesAgoIsFreshOnResume() = assertFalse(SyncPolicy.isStale(now - 2 * min, now, SyncPolicy.RESUME_STALE_MS))
+    @Test fun aSyncHalfAMinuteAgoIsFreshOnResume() = assertFalse(SyncPolicy.isStale(now - min / 2, now, SyncPolicy.RESUME_STALE_MS))
 
-    @Test fun aSyncSixMinutesAgoIsStaleOnResume() = assertTrue(SyncPolicy.isStale(now - 6 * min, now, SyncPolicy.RESUME_STALE_MS))
+    @Test fun aSyncTwoMinutesAgoIsStaleOnResume() = assertTrue(SyncPolicy.isStale(now - 2 * min, now, SyncPolicy.RESUME_STALE_MS))
 
     @Test fun exactlyAtTheLimitIsStillFresh() = assertFalse(SyncPolicy.isStale(now - SyncPolicy.RESUME_STALE_MS, now, SyncPolicy.RESUME_STALE_MS))
 
     @Test fun aClockSetBackMakesTheOldValueStaleNotFreshForever() = assertTrue(SyncPolicy.isStale(now + 3 * 60 * min, now, SyncPolicy.RESUME_STALE_MS))
 
     @Test fun theWidgetLimitIsLongerThanTheResumeLimit() {
-        assertEquals(5 * min, SyncPolicy.RESUME_STALE_MS)
+        assertEquals(min, SyncPolicy.RESUME_STALE_MS)
         assertEquals(15 * min, SyncPolicy.WIDGET_STALE_MS)
         assertFalse(SyncPolicy.isStale(now - 10 * min, now, SyncPolicy.WIDGET_STALE_MS))
         assertTrue(SyncPolicy.isStale(now - 16 * min, now, SyncPolicy.WIDGET_STALE_MS))

@@ -1,24 +1,22 @@
 package dev.bookah.tasks
 
-import android.app.Application
-import android.content.Context
 import dev.bookah.tasks.data.CalDavApi
 import dev.bookah.tasks.data.CalDavClient
 import dev.bookah.tasks.data.Http
-import dev.bookah.tasks.data.KeystoreVault
 import dev.bookah.tasks.data.Session
 import dev.bookah.tasks.data.SessionStore
-import dev.bookah.tasks.data.SqliteTaskStore
 import dev.bookah.tasks.data.SyncEngine
+import dev.bookah.tasks.data.TaskStore
+import dev.bookah.tasks.data.Vault
 import dev.bookah.tasks.data.VaultSessionStore
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 /** The few long-lived objects of the app, created once. */
-class AppGraph(context: Context) {
-    val appContext: Context = context.applicationContext
-    val store = SqliteTaskStore(context)
-    val vault = KeystoreVault(context)
+class AppGraph(val host: Host, val store: TaskStore, val vault: Vault, val prefs: PrefsStore) {
     val sessions: SessionStore = VaultSessionStore(vault)
     val http = Http.newClient()
 
@@ -40,7 +38,7 @@ class AppGraph(context: Context) {
         val zone = java.time.ZoneId.systemDefault()
         val shown = store.lists().filter { it.visible && it.kind.holdsTasks }.map { it.id }.toSet()
         val tasks = dev.bookah.tasks.data.TaskParser.parseAll(store.allObjects().filter { it.listId in shown }, zone)
-        ReminderScheduler(appContext).reschedule(dev.bookah.tasks.data.ReminderPlanner.plan(tasks, System.currentTimeMillis(), zone))
+        host.scheduleReminders(dev.bookah.tasks.data.ReminderPlanner.plan(tasks, System.currentTimeMillis(), zone))
     } }
 
     /** A background push or refresh finished: an open screen reads the saved copy again. */
@@ -57,25 +55,45 @@ class AppGraph(context: Context) {
      * so two changes to the same task can never read the same old text and erase each other.
      */
     val writeLock = Mutex()
-    val prefs = PrefsStore(context)
 
     /** Remembers the time of a successful sync (screen or background job), so Settings and the sync-on-return rule know the truth. */
     suspend fun noteSync(report: dev.bookah.tasks.data.SyncReport) {
         if (dev.bookah.tasks.data.SyncPolicy.succeeded(report)) prefs.setLastSync(System.currentTimeMillis())
     }
-}
 
-class BookahApp : Application() {
-    companion object {
-        /** When the main screen was last created (set in MainActivity), for the cold-start figure in Settings. */
-        @Volatile var screenCreatedAt: Long = android.os.SystemClock.elapsedRealtime()
+    /** One quiet refresh while no screen asks for it. Nothing when nobody is signed in. */
+    suspend fun backgroundRefresh() = withContext(Dispatchers.IO) {
+        // an odd answer must never fail the job for good; a cut-off event download goes on from where it stopped next time
+        try {
+            // the session is read under the lock: a sign-out may have finished while this run waited, and must not be undone by it
+            syncLock.withLock { sessions.load()?.let { sync.sync(apiFactory(it)) } }?.let { noteSync(it) }
+        } catch (e: CancellationException) { throw e } catch (_: Exception) {}
+        afterQuietChange()
     }
 
-    val graph: AppGraph by lazy { AppGraph(this) }
+    /**
+     * Sends what is queued and nothing else (the lists come down with the next refresh). Several changes ask for one push each; the first
+     * run sends them all and the others find nothing to do. False = the server was not reached, try again later.
+     */
+    suspend fun pushQueued(): Boolean = withContext(Dispatchers.IO) {
+        fun waiting() = store.outboxAll().any { it.state == dev.bookah.tasks.data.OutboxState.Pending }
+        if (!waiting()) return@withContext true
+        val report = try { syncLock.withLock { sessions.load()?.let { sync.push(apiFactory(it)) } } }
+            catch (e: CancellationException) { throw e }
+            catch (_: Exception) { return@withContext false }
+        if (report == null) return@withContext true
+        afterQuietChange()
+        !(report.offline && waiting())
+    }
 
-    override fun onCreate() {
-        super.onCreate()
-        CrashLog.install(this)
-        RefreshWorker.schedule(this)      // KEEP: an existing schedule is left alone; with nobody signed in a run does nothing
+    private suspend fun afterQuietChange() {
+        changed.tryEmit(Unit)          // the open screen reads the saved copy again
+        host.tasksChanged()
+        rescheduleReminders()
+    }
+
+    companion object {
+        /** When the main screen was last created, for the cold-start figure in Settings. */
+        @Volatile var screenCreatedAt: Long = monotonicMs()
     }
 }

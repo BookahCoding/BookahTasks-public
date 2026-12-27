@@ -10,7 +10,12 @@ plugins {
 val appVersion = (findProperty("appVersion") as String?)?.removePrefix("v") ?: "0.1.0"
 val releasesRepo = (findProperty("releasesRepo") as String?).orEmpty()
 
+// src/main holds what the phone and the Windows program share; src/phone only what needs Android.
 android {
+    sourceSets {
+        named("main") { kotlin.directories.add("src/phone/kotlin") }
+        named("debug") { kotlin.directories.add("src/sample/kotlin") }      // generated tasks and a server in memory, for tests
+    }
     namespace = "dev.bookah.tasks"
     compileSdk = libs.versions.android.compileSdk.get().toInt()
 
@@ -56,7 +61,7 @@ android {
     // so the real release code path can be tested with generated tasks. It can never be combined with a publishing build.
     if (findProperty("seedRelease") != null) {
         if (releasesRepo.isNotEmpty()) error("seedRelease must never be combined with releasesRepo")
-        sourceSets.getByName("release").kotlin.directories.add("src/debug/kotlin")
+        sourceSets.getByName("release").kotlin.directories.addAll(listOf("src/debug/kotlin", "src/sample/kotlin"))
         sourceSets.getByName("release").manifest.srcFile("src/debug/AndroidManifest.xml")
     }
 

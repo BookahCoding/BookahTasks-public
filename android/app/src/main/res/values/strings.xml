@@ -4,7 +4,7 @@
 
     <!-- sign in -->
     <string name="sign_in_title">Sign in to Nextcloud</string>
-    <string name="sign_in_hint">Type your server address, your user name and an app password made for BookahTasks (Nextcloud: Settings, Security, Devices and sessions). The password is kept encrypted on this phone and is never shown.</string>
+    <string name="sign_in_hint">Type your server address, your user name and an app password made for BookahTasks (Nextcloud: Settings, Security, Devices and sessions). The password is kept encrypted on this device and is never shown.</string>
     <string name="field_server">Server address</string>
     <string name="field_user">User name</string>
     <string name="field_password">App password</string>
@@ -137,11 +137,11 @@
     <string name="settings_about">About</string>
     <string name="settings_version">Version %1$s</string>
     <string name="settings_privacy">The app talks only to your Nextcloud. No analytics, no accounts, no AI.</string>
-    <string name="settings_crash">Crash log (stays on this phone)</string>
+    <string name="settings_crash">Crash log (stays on this device)</string>
     <string name="settings_crash_none">No crashes recorded.</string>
     <string name="settings_crash_clear">Clear the log</string>
     <string name="settings_hour_format">%1$02d:00</string>
-    <string name="settings_unreadable">%1$d items on the phone could not be read and are not shown.</string>
+    <string name="settings_unreadable">%1$d items on this device could not be read and are not shown.</string>
 
     <!-- Phase 2 Build B: editing -->
     <string name="msg_cant_change">That change could not be made. Check the task and try again.</string>
@@ -390,4 +390,23 @@
     <string name="widget_error">Could not read tasks. Tap to open.</string>
     <string name="widget_mark_done">Mark done: %1$s</string>
     <string name="widget_reopen">Reopen: %1$s</string>
+
+    <!-- browser sign-in and the Windows program -->
+    <string name="sign_in_browser_hint">Type the address of your Nextcloud. Its own sign-in page opens in the browser; this app never sees your password.</string>
+    <string name="sign_in_browser">Continue in the browser</string>
+    <string name="sign_in_waiting">Finish signing in on the page that opened in your browser, then come back here.</string>
+    <string name="sign_in_use_password">Use an app password instead</string>
+    <string name="sign_in_use_browser">Sign in with the browser instead</string>
+    <string name="err_no_nextcloud">There is no Nextcloud sign-in page at this address. Check the address, or use an app password.</string>
+    <string name="err_browser_timeout">The sign-in was not finished in time. Try again.</string>
+    <string name="pc">This PC</string>
+    <string name="pc_reminders">Reminders on this PC</string>
+    <string name="pc_reminders_hint">Turn this off if your phone is enough.</string>
+    <string name="pc_tray">Keep running when the window is closed</string>
+    <string name="pc_tray_hint">It waits next to the clock, so reminders can ring. Quit it from the menu there.</string>
+    <string name="pc_autostart">Start with Windows</string>
+    <string name="tray_open">Open BookahTasks</string>
+    <string name="tray_quit">Quit</string>
+    <string name="reminder_open">Open</string>
+    <string name="reminder_dismiss">Dismiss</string>
 </resources>

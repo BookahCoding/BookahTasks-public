@@ -34,9 +34,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.res.stringResource
+import dev.bookah.tasks.platform.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
@@ -72,11 +70,6 @@ private fun moved(nodes: List<TaskNode>, href: String, after: String?, before: S
     return nodes.map { TaskNode(it.task, moved(it.children, href, after, before)) }
 }
 
-/** "Moved to position N of M": what a screen reader says after every move made here. */
-private fun announceMove(view: android.view.View, text: String) {
-    @Suppress("DEPRECATION") view.announceForAccessibility(text)
-}
-
 /** A grip of six dots, the usual sign of a drag handle (different from the menu's three lines). */
 @Composable
 private fun GripMark(color: Color) {
@@ -95,8 +88,8 @@ private fun GripMark(color: Color) {
  */
 @Composable
 fun ReorderList(env: RowEnv, nodes: List<TaskNode>) {
-    val view = LocalView.current
-    val res = LocalContext.current.resources
+    val announce = dev.bookah.tasks.platform.rememberAnnouncer()          // "Moved to position N of M": what a screen reader says after every move made here
+    val res = dev.bookah.tasks.platform.appTexts()
     var override by remember { mutableStateOf<Triple<String, String?, String?>?>(null) }
     // the saved copy was read again (it now holds the new order), or a move ended without a write (refused): show the saved order
     LaunchedEffect(env.state.tasks, env.state.orderAttempts) { override = null }
@@ -117,7 +110,7 @@ fun ReorderList(env: RowEnv, nodes: List<TaskNode>) {
         listState.requestScrollToItem(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset)
         override = Triple(e.task.href, after, before)
         env.actions.reorder(e.task, after, before)
-        announceMove(view, res.getString(R.string.order_moved, to + 1, e.group.size))
+        announce(res.get(R.string.order_moved, to + 1, e.group.size))
     }
 
     /** Where the dragged row would land among its level: the number of the others whose middle is above the dragged row's middle. */

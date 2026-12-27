@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.background
@@ -33,7 +34,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.res.stringResource
+import dev.bookah.tasks.platform.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -41,15 +42,19 @@ import dev.bookah.tasks.R
 import dev.bookah.tasks.Screen
 import dev.bookah.tasks.UiState
 import dev.bookah.tasks.data.TaskViews
-import java.time.LocalDate
 
 /** The drawer (design spec 2.1): smart views with counts, the lists with their colours and a show/hide box, the tags, then Settings. */
 @Composable
 fun AppDrawer(state: UiState, onShow: (Screen) -> Unit, onToggleList: (Long, Boolean) -> Unit, onRefresh: () -> Unit, onSettings: () -> Unit, onSearch: () -> Unit = {}) {
-    val counts = TaskViews.counts(state.tasks, LocalDate.now(), state.inboxListId, state.prefs.eveningHour)
+    val counts = TaskViews.counts(state.tasks, rememberToday(java.time.ZoneId.systemDefault()), state.inboxListId, state.prefs.eveningHour)
     val openByList = state.tasks.filter { it.isOpen && !it.someday }.groupingBy { it.listId }.eachCount()
     val showHide = stringResource(R.string.nav_show_hide)
-    ModalDrawerSheet(drawerContainerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
+    @Composable fun Sheet(content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
+        val back = MaterialTheme.colorScheme.surfaceContainerLow
+        if (LocalSidebar.current) androidx.compose.material3.PermanentDrawerSheet(Modifier.width(300.dp), drawerContainerColor = back, content = content)
+        else ModalDrawerSheet(drawerContainerColor = back, content = content)
+    }
+    Sheet {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(vertical = 12.dp)) {
             Text(stringResource(R.string.app_name), Modifier.padding(horizontal = 28.dp, vertical = 16.dp), style = MaterialTheme.typography.titleLarge)
             ArtBanner(72.dp, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp))

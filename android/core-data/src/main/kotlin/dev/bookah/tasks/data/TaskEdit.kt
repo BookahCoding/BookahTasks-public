@@ -48,7 +48,11 @@ object TaskEdit {
         if (s != null && d != null && d < s) d = s
         // a repeat needs a date: a rule is never stored without one (the screen says so before it gets here)
         require(s != null || d != null || IcsPatcher.readProperty(ics, "RRULE") == null) { "A repeating task needs a start or a deadline" }
-        val out = writeWhen(writeWhen(ics, "DTSTART", s, zone), "DUE", d, zone)
+        // a date that stays as it was is not written again: its time zone, which another app may have chosen, is kept
+        val now = TaskParser.parse(StoredObject("/x.ics", 0, "", ics), zone).firstOrNull { !it.isOccurrenceCopy }
+        var out = ics
+        if (now == null || now.storedStart != s) out = writeWhen(out, "DTSTART", s, zone)
+        if (now == null || now.storedDue != d) out = writeWhen(out, "DUE", d, zone)
         val dateOnly = (s ?: d)?.let { it.time == null }
         return ReminderSet.followDates(syncUntil(out, dateOnly, zone), zone)
     }
